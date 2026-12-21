@@ -1,0 +1,9 @@
+# Variante de la prueba técnica: los mismos modelos de docTR exportados a ONNX (OnnxTR), sin PyTorch.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir "onnxtr[cpu-headless]==0.6.2"
+RUN python -c "from onnxtr.models import ocr_predictor; ocr_predictor('fast_base','crnn_mobilenet_v3_small',assume_straight_pages=False)"
+WORKDIR /prueba
+COPY medir_onnxtr.py .
+ENTRYPOINT ["python", "medir_onnxtr.py"]
