@@ -1,0 +1,17 @@
+# Entorno y cachés
+.venv/
+__pycache__/
+*.py[oc]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info
+# Secretos
+.env
+.env.*
+!.env.example
+# Muestras de comprobantes: nunca en git (pueden tener datos)
+muestras/
