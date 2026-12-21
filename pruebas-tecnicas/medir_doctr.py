@@ -27,10 +27,13 @@ def main(carpeta):
     torch.set_num_threads(int(os.environ.get("HILOS", "1")))
     lado = int(os.environ.get("LADO_MAXIMO", "0"))
 
-    modelo = ocr_predictor("fast_base", "crnn_mobilenet_v3_small", pretrained=True,
-                           assume_straight_pages=False)
-    print(f"carga de modelos: {time.perf_counter() - t0:.1f} s, RSS max {rss_max_mb():.0f} MB",
-          flush=True)
+    modelo = ocr_predictor(
+        "fast_base", "crnn_mobilenet_v3_small", pretrained=True, assume_straight_pages=False
+    )
+    print(
+        f"carga de modelos: {time.perf_counter() - t0:.1f} s, RSS max {rss_max_mb():.0f} MB",
+        flush=True,
+    )
     salida = carpeta / "texto"
     salida.mkdir(exist_ok=True)
     for img in sorted(p for p in carpeta.iterdir() if p.suffix.lower() in {".jpg", ".png"}):
@@ -42,8 +45,11 @@ def main(carpeta):
             doc = modelo([np.asarray(foto)])
         texto = doc.render()
         (salida / f"{img.stem}.txt").write_text(texto, encoding="utf-8")
-        print(f"{img.name}: {time.perf_counter() - t:.1f} s, RSS max {rss_max_mb():.0f} MB, "
-              f"{len(texto.split())} palabras", flush=True)
+        print(
+            f"{img.name}: {time.perf_counter() - t:.1f} s, RSS max {rss_max_mb():.0f} MB, "
+            f"{len(texto.split())} palabras",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
