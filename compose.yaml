@@ -1,0 +1,20 @@
+# Lectura de comprobantes en la PC (Docker, 2 GB). Los secretos van en .env.secretos, que git ignora.
+#   docker compose up -d --build     arrancar
+#   docker compose logs -f           ver qué lee
+#   docker compose down              apagar
+services:
+  lector:
+    build:
+      context: .
+      target: lector
+    image: scandalo-ocr:lector
+    env_file: .env.secretos
+    ports:
+      - "127.0.0.1:8001:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: 1
+    mem_limit: 2g
+    memswap_limit: 2g
+    stop_grace_period: 30s
+    restart: unless-stopped
