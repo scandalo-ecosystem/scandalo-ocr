@@ -7,6 +7,22 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.120",
     "uvicorn[standard]>=0.38",
+    "httpx>=0.28",
+    "pdfminer.six>=20251107",
+    "pillow>=11",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.11",
+    "pypdfium2>=4.30",
+    "tzdata>=2025.2",
+]
+
+# docTR y PyTorch pesan 2 GB: solo los instala la imagen que lee comprobantes.
+[project.optional-dependencies]
+doctr = [
+    "numpy>=2",
+    "python-doctr==0.10.0",
+    "torch==2.5.1",
+    "torchvision==0.20.1",
 ]
 
 [project.scripts]
@@ -22,7 +38,20 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
+    "numpy>=2",
+    "reportlab>=4.4",
+    "testcontainers[postgres]>=4.13",
 ]
+
+# Versión de PyTorch sin placa de video.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
