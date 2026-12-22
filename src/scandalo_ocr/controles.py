@@ -101,7 +101,7 @@ def _item(i: ItemLeido, con_precio: bool) -> Item:
         if unidad == "UNIDAD":
             # 4 bolsas de 25 kg son 100 kg; el precio pasa a ser por kilo.
             cantidad, unidad, precio = cantidad * envase, i.unidad_contenido, None
-        elif i.unidad_contenido != "UNIDAD":
+        elif i.unidad_contenido != "UNIDAD" and (envase, i.unidad_contenido) != (1, unidad):
             # «X 25 KG» y la columna también dice kg: no se sabe si son 4 kg o 4 bolsas.
             dudoso = True
     if unidad in _A_UNIDAD_GRANDE and cantidad is not None:

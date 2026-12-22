@@ -95,6 +95,10 @@ def test_items_dudosos(cambios):
     assert factura([item(**cambios)]).items[0].dudoso
 
 
+def test_envase_de_un_kilo_no_es_ambiguo():
+    assert not factura([item(unidad="KG", contenido=D(1))]).items[0].dudoso
+
+
 def test_factura_a_cierra_con_los_impuestos_y_guarda_el_precio_sin_iva():
     c = factura([item()], impuestos=D(5145), total=D(29645))
     assert "total" not in c.dudas

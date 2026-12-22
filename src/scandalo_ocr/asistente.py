@@ -1,6 +1,7 @@
 """La IA detrás de una interfaz: cambiar de proveedor es escribir otro adaptador (R4)."""
 
 import json
+import time
 from decimal import Decimal
 from typing import Annotated, Literal, Protocol
 
@@ -40,7 +41,9 @@ class Leido(BaseModel):
     cuit: Texto = None
     numero: Texto = None
     fecha: Texto = None
-    items: list[ItemLeido] = Field(default_factory=list, max_length=200)
+    items: Annotated[list[ItemLeido], BeforeValidator(lambda v: v or [])] = Field(
+        default_factory=list, max_length=200
+    )
     impuestos: Numero = None
     total: Numero = None
 
@@ -50,6 +53,7 @@ class AsistenteIA(Protocol):
 
 
 TEXTO_MAXIMO = 12_000
+ESPERA_MAXIMA_S = 30
 
 INSTRUCCIONES = """\
 Sos un lector de comprobantes de compra argentinos. Recibís el texto de un documento, sacado con \
@@ -73,6 +77,10 @@ Reglas:
 la coma, decimales: "24.500,00" es 24500.00.
 - cantidad y unidad son las de la columna; si no dice la unidad, "UNIDAD".
 - contenido: solo si la descripción dice cuánto trae cada envase ("X 25 KG", "1,5 L", "500 G").
+- El OCR suele confundir la letra final de un envase: "X 51" es "X 5 L", "X 400 6" es "X 400 G". \
+Interpretala solo si por el producto no hay duda; si la hay, contenido y unidad_contenido van \
+en null.
+- Si hay una sola columna de importes, es el subtotal y precio_unitario va en null.
 - impuestos: suma de IVA y percepciones discriminados al pie; 0 si no hay.
 - Lo que no figure o no se entienda va en null. No inventes ni calcules nada.
 - Un renglón por producto; no incluyas subtotales, descuentos generales ni impuestos como ítems."""
@@ -86,14 +94,17 @@ class DeepSeekAdapter:
         self._url = url
         self._modelo = modelo
         self._clave = clave
+        # Razonar antes de contestar tarda más de un minuto y no lee mejor (2026-12-22).
+        self._sin_razonar: dict[str, object] = (
+            {"reasoning": {"enabled": False}}
+            if "openrouter.ai" in url
+            else {"thinking": {"type": "disabled"}}
+        )
 
     def leer_comprobante(self, texto: str) -> Leido:
         try:
-            r = self._http.post(
-                f"{self._url}/chat/completions",
-                headers={"Authorization": f"Bearer {self._clave}"},
-                timeout=30,
-                json={
+            cuerpo = self._pedir(
+                {
                     "model": self._modelo,
                     "temperature": 0,
                     "max_tokens": 8000,
@@ -102,10 +113,10 @@ class DeepSeekAdapter:
                         {"role": "system", "content": INSTRUCCIONES},
                         {"role": "user", "content": texto[:TEXTO_MAXIMO]},
                     ],
-                },
+                    **self._sin_razonar,
+                }
             )
-            r.raise_for_status()
-            contenido = r.json()["choices"][0]["message"]["content"]
+            contenido = json.loads(cuerpo)["choices"][0]["message"]["content"]
             return Leido.model_validate(json.loads(contenido, parse_float=Decimal))
         except httpx.HTTPStatusError as e:
             raise IaNoDisponible(f"la IA respondió {e.response.status_code}") from None
@@ -115,3 +126,21 @@ class DeepSeekAdapter:
             raise IaNoDisponible(f"respuesta con campos inválidos: {sorted(campos)}") from None
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
             raise IaNoDisponible(f"respuesta inservible: {type(e).__name__}") from None
+
+    def _pedir(self, pedido: dict[str, object]) -> bytes:
+        """El límite de httpx es entre datos, y el servidor manda espacios mientras piensa."""
+        limite = time.monotonic() + ESPERA_MAXIMA_S
+        cuerpo = b""
+        with self._http.stream(
+            "POST",
+            f"{self._url}/chat/completions",
+            headers={"Authorization": f"Bearer {self._clave}"},
+            timeout=ESPERA_MAXIMA_S,
+            json=pedido,
+        ) as r:
+            r.raise_for_status()
+            for parte in r.iter_bytes():
+                cuerpo += parte
+                if time.monotonic() > limite:
+                    raise httpx.ReadTimeout("tardó demasiado")
+        return cuerpo

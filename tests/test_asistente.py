@@ -1,11 +1,13 @@
 """Pedido a la IA y respuestas que no sirven (CP-04.4, RNF-06)."""
 
 import json
+import time
 from decimal import Decimal
 
 import httpx
 import pytest
 
+from scandalo_ocr import asistente
 from scandalo_ocr.asistente import TEXTO_MAXIMO, DeepSeekAdapter, IaNoDisponible
 from scandalo_ocr.simulado import AsistenteSimulado
 
@@ -46,6 +48,11 @@ def test_lee_los_importes_sin_perder_decimales():
     assert leido.cuit is None
 
 
+def test_items_en_null_es_sin_items():
+    leido = adaptador(contesta('{"tipo":"OTRO","items":null}')).leer_comprobante("x")
+    assert (leido.tipo, leido.items) == ("OTRO", [])
+
+
 @pytest.mark.parametrize(
     "contenido",
     [
@@ -72,6 +79,38 @@ def test_el_error_no_lleva_los_datos_leidos():
 def test_la_ia_rechaza_el_pedido(codigo):
     with pytest.raises(IaNoDisponible, match=str(codigo)):
         adaptador(lambda _: httpx.Response(codigo)).leer_comprobante("x")
+
+
+@pytest.mark.parametrize(
+    ("url", "esperado"),
+    [
+        ("https://api.deepseek.com", ("thinking", {"type": "disabled"})),
+        ("https://openrouter.ai/api/v1", ("reasoning", {"enabled": False})),
+    ],
+)
+def test_pide_que_no_razone(url, esperado):
+    pedidos = []
+
+    def responder(pedido):
+        pedidos.append(json.loads(pedido.content))
+        return contesta('{"tipo": "OTRO"}')(pedido)
+
+    cliente = httpx.Client(transport=httpx.MockTransport(responder))
+    DeepSeekAdapter(cliente, url, "m", "c").leer_comprobante("x")
+    assert pedidos[0][esperado[0]] == esperado[1]
+
+
+def test_corta_aunque_el_servidor_mande_senales_de_vida(monkeypatch):
+    monkeypatch.setattr(asistente, "ESPERA_MAXIMA_S", 0.05)
+
+    class Goteo(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(100):
+                time.sleep(0.01)
+                yield b" "
+
+    with pytest.raises(IaNoDisponible, match="ReadTimeout"):
+        adaptador(lambda _: httpx.Response(200, stream=Goteo())).leer_comprobante("x")
 
 
 def test_la_ia_no_contesta():
