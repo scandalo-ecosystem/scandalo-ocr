@@ -420,6 +420,24 @@ def test_descartado_mientras_se_leia(db, cola, negocio):
     assert db.execute("select count(*) from public.comprobante_items").fetchone() == (0,)
 
 
+def test_sigue_si_eliminan_el_negocio_mientras_leia(db, cola, negocio):
+    """SG-7. El resultado se descarta y la tarea de otro negocio se lee igual."""
+    cargar(db, negocio)
+    otro = cargar(db, nuevo_negocio(db))
+
+    class Elimina(Texto):
+        def extraer(self, _):
+            db.execute("delete from public.comprobantes where negocio_id = %s", (negocio,))
+            db.execute("delete from public.tareas_ocr where negocio_id = %s", (negocio,))
+            db.execute("delete from public.negocios where id = %s", (negocio,))
+            return self.texto
+
+    assert lector(cola, texto=Elimina()).paso()
+    assert db.execute("select count(*) from public.alertas").fetchone() == (0,)
+    assert lector(cola).paso()
+    assert tarea(db, otro)[0] == "TERMINADA"
+
+
 def test_el_log_no_lleva_el_texto_leido(db, cola, negocio, caplog):
     cargar(db, negocio)
     lector(cola, Fijo(ValueError("DISTRIBUIDORA PRIVADA"))).paso()
