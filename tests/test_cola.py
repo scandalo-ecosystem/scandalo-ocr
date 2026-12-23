@@ -113,6 +113,15 @@ def envejecer(db, segundos):
     )
 
 
+def alertas(db):
+    return db.execute(
+        """select nivel_severidad, titulo, mensaje from public.alertas
+           where tipo_alerta = 'OCR_PENDIENTE' and entidad_tipo = 'COMPROBANTE' and not resuelta
+           and entidad_id in (select id from public.comprobantes c
+                              where c.negocio_id = alertas.negocio_id)"""
+    ).fetchall()
+
+
 class Fijo:
     def __init__(self, *respuestas):
         self.respuestas = list(respuestas)
@@ -170,6 +179,14 @@ def test_deja_el_comprobante_por_revisar_con_sus_datos(db, cola, negocio):
     assert len(items) == 6
     assert items[0] == ("Harina 000 x 25 kg", D(100), "KG", D(740), D(74000), False)
     assert items[-1][0] == "Sal fina x 1 kg"
+    # AN-1
+    assert alertas(db) == [
+        (
+            "INFO",
+            "Factura 0003-00012345 lista para revisar",
+            "DISTRIBUIDORA EJEMPLO S.A. 6 ítems leídos.",
+        )
+    ]
     assert not lector(cola).paso()
 
 
@@ -209,6 +226,9 @@ def test_no_es_una_factura_ni_un_remito(db, cola, negocio):
 
     assert comprobante(db, id_)[0] == "CON_ERROR"
     assert tarea(db, id_)[:3] == ("TERMINADA", 1, NO_ES)
+    assert [a[:2] for a in alertas(db)] == [
+        ("WARNING", "Un archivo no parece una factura ni un remito")
+    ]
     envejecer(db, 3600)
     assert not lector(cola, ia).paso()
 
@@ -226,10 +246,12 @@ def test_ia_no_disponible_en_tres_intentos(db, cola, negocio):
     assert l_.paso()
     envejecer(db, 31)
     assert not l_.paso()  # el segundo reintento espera 60
+    assert alertas(db) == []
     envejecer(db, 31)
     assert l_.paso()
 
     assert ia.pedidos == 3
+    assert [a[:2] for a in alertas(db)] == [("WARNING", "No pudimos leer un comprobante")]
     assert tarea(db, id_)[:3] == ("ERROR", 3, ILEGIBLE)
     assert comprobante(db, id_)[0] == "CON_ERROR"
     envejecer(db, 3600)
@@ -276,6 +298,24 @@ def test_se_corto_en_el_ultimo_intento(db, cola, negocio):
     assert cola.tomar() is None
     assert tarea(db, id_)[:3] == ("ERROR", 3, ILEGIBLE)
     assert comprobante(db, id_)[0] == "CON_ERROR"
+    assert len(alertas(db)) == 1
+
+
+def test_releido_no_repite_la_alerta(db, cola, negocio):
+    """AN-1"""
+    id_ = cargar(db, negocio)
+    lector(cola, Fijo(Leido(tipo="OTRO"))).paso()
+    db.execute("update public.alertas set leida = true")
+    db.execute(
+        "update public.tareas_ocr set estado = 'PENDIENTE', intentos = 0 where id = %s", (id_,)
+    )
+    db.execute("update public.comprobantes set estado = 'EN_PROCESO'")
+    lector(cola).paso()
+    assert [a[0] for a in alertas(db)] == ["INFO"]
+    assert db.execute("select count(*), bool_or(leida) from public.alertas").fetchone() == (
+        1,
+        False,
+    )
 
 
 def test_dos_lectores_no_toman_la_misma_tarea(db, servidor, negocio):
@@ -333,6 +373,7 @@ def test_deja_la_carta_por_revisar_sin_crear_platos(db, cola, negocio):
         "dudoso": True,
     }
     assert db.execute("select count(*) from public.platos").fetchone() == (0,)
+    assert db.execute("select count(*) from public.alertas").fetchone() == (0,)
     assert comprobante(db, factura)[0] == "EN_PROCESO"
 
 
@@ -400,6 +441,7 @@ def test_se_reconecta_si_se_corta_la_base(db, cola, negocio):
         "select * from public.usuarios",
         "select * from public.ingredientes",
         "delete from public.comprobantes",
+        "delete from public.alertas",
         "update public.proveedores set razon_social = 'x'",
     ],
 )

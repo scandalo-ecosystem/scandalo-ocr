@@ -399,3 +399,23 @@ alter table public.comprobantes add constraint comprobantes_anulacion check (
 
 -- Fecha del último cambio del precio de carta, que muestra el escandallo (CU-23, PC-5).
 alter table public.platos add column precio_carta_at timestamptz;
+
+-- Categorías propias de cada negocio (cambio mejoras-del-equipo, pedido del usuario del 2026-12-22).
+-- Una categoría propia se guarda con el nombre que escribió el negocio y existe mientras un insumo la use.
+alter table public.ingredientes drop constraint ingredientes_categoria_check;
+alter table public.ingredientes alter column categoria type varchar(40);
+alter table public.ingredientes add constraint ingredientes_categoria_check
+    check (categoria <> '' and categoria = btrim(categoria));
+
+-- Una sola alerta sin resolver por tipo y entidad (AN-1, cambio generar-alertas).
+create unique index alertas_abierta_idx on public.alertas (negocio_id, tipo_alerta, entidad_id) where not resuelta;
+
+-- El servicio OCR avisa cuando termina de leer un comprobante (CU-09, paso 7; AN-1). No puede borrar alertas.
+-- Igual que en V8: donde el rol no existe, no hace nada.
+do $$
+begin
+    if exists (select from pg_roles where rolname = 'scandalo_ocr') then
+        grant select, insert, update on public.alertas to scandalo_ocr;
+    end if;
+end
+$$;
