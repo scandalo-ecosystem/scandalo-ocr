@@ -226,8 +226,12 @@ def test_no_es_una_factura_ni_un_remito(db, cola, negocio):
 
     assert comprobante(db, id_)[0] == "CON_ERROR"
     assert tarea(db, id_)[:3] == ("TERMINADA", 1, NO_ES)
-    assert [a[:2] for a in alertas(db)] == [
-        ("WARNING", "Un archivo no parece una factura ni un remito")
+    assert alertas(db) == [
+        (
+            "WARNING",
+            "Un archivo no parece una factura ni un remito",
+            "Descartalo o cargalo a mano.",
+        )
     ]
     envejecer(db, 3600)
     assert not lector(cola, ia).paso()

@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from scandalo_ocr.controles import Comprobante
 
 TITULO_MAXIMO = 120
-A_MANO = "Cargalo a mano o subí una foto más nítida."
 
 
 @dataclass(frozen=True)
@@ -35,12 +34,17 @@ def aviso_de_lectura(c: Comprobante) -> Aviso:
 
 
 def aviso_de_error(*, no_es: bool) -> Aviso:
-    titulo = (
-        "Un archivo no parece una factura ni un remito"
-        if no_es
-        else "No pudimos leer un comprobante"
+    if no_es:
+        return Aviso(
+            "WARNING",
+            "Un archivo no parece una factura ni un remito",
+            "Descartalo o cargalo a mano.",
+        )
+    return Aviso(
+        "WARNING",
+        "No pudimos leer un comprobante",
+        "Cargalo a mano o subí una foto más nítida.",
     )
-    return Aviso("WARNING", titulo, A_MANO)
 
 
 def _items(total: int, dudosos: int) -> str:
