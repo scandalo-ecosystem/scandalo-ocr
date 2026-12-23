@@ -21,8 +21,8 @@ dependencies = [
 doctr = [
     "numpy>=2",
     "python-doctr==0.10.0",
-    "torch==2.5.1",
-    "torchvision==0.20.1",
+    "torch==2.13.0",
+    "torchvision==0.28.0",
 ]
 
 [project.scripts]
