@@ -422,3 +422,7 @@ $$;
 
 -- Hasta cuándo cubrió el último resumen diario de cada persona, para mandar uno por día (AN-3).
 alter table public.usuarios add column resumen_enviado_at timestamptz;
+
+-- Una sola invitación pendiente por persona y negocio, también con dos solicitudes a la vez (SG-6).
+create unique index invitaciones_pendiente_uq on public.invitaciones (negocio_id, lower(email))
+    where estado = 'PENDIENTE';
