@@ -134,3 +134,29 @@ def test_la_ia_no_contesta():
 def test_asistente_simulado(texto, tipo, items):
     leido = AsistenteSimulado().leer_comprobante(texto)
     assert (leido.tipo, len(leido.items)) == (tipo, items)
+
+
+def test_lee_una_carta_y_tolera_lo_que_no_entiende():
+    """PC-6"""
+    pedidos = []
+
+    def responder(pedido):
+        pedidos.append(json.loads(pedido.content))
+        return contesta(
+            '{"secciones":[{"categoria":"POSTRES","platos":[["Flan",4500],["Budín","consultar"]]},'
+            '{"categoria":"PIZZAS","platos":[["Fugazza","9000.50"]]},{"platos":null}]}'
+        )(pedido)
+
+    postres, otros, vacia = adaptador(responder).leer_carta("Flan 4.500").secciones
+
+    assert "cartas de restaurantes" in pedidos[0]["messages"][0]["content"]
+    assert pedidos[0]["messages"][1]["content"] == "Flan 4.500"
+    assert postres.platos == [("Flan", Decimal(4500)), ("Budín", None)]
+    assert (otros.categoria, otros.platos) == ("OTROS", [("Fugazza", Decimal("9000.50"))])
+    assert vacia.platos == []
+
+
+def test_respuesta_que_no_es_una_carta():
+    with pytest.raises(IaNoDisponible):
+        adaptador(contesta('{"tipo":"FACTURA"}')).leer_carta("x")
+    assert AsistenteSimulado().leer_carta("factura").secciones == []
