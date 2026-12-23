@@ -11,6 +11,7 @@ from uuid import UUID
 
 import psycopg
 
+from scandalo_ocr.avisos import Aviso, aviso_de_error, aviso_de_lectura
 from scandalo_ocr.controles import Comprobante, Plato
 
 INTENTOS = 3
@@ -145,6 +146,7 @@ class Cola:
                 "dudas": sorted(set(dudas)),
             }
             self._cerrar_leida(con, tarea.id, texto, resultado)
+            self._avisar(con, negocio_id, comprobante_id, aviso_de_lectura(c))
         return True
 
     def guardar_carta(self, tarea: Tarea, texto: str, platos: list[Plato]) -> bool:
@@ -228,10 +230,28 @@ class Cola:
                where id = %s""",
             (estado, motivo, id_),
         )
-        con.execute(
+        # De una carta no hay comprobante, y tampoco aviso: el Menú muestra cómo va (PC-6).
+        fila = con.execute(
             """update public.comprobantes set estado = 'CON_ERROR'
-               where tarea_ocr_id = %s and estado = 'EN_PROCESO'""",
+               where tarea_ocr_id = %s and estado = 'EN_PROCESO' returning negocio_id, id""",
             (id_,),
+        ).fetchone()
+        if fila:
+            Cola._avisar(con, *fila, aviso_de_error(no_es=motivo == NO_ES))
+
+    @staticmethod
+    def _avisar(
+        con: psycopg.Connection[Any], negocio_id: UUID, comprobante_id: UUID, a: Aviso
+    ) -> None:
+        """Una sola alerta abierta por comprobante; la cierra el backend (CU-09, AN-1)."""
+        con.execute(
+            """insert into public.alertas as a
+               (negocio_id, tipo_alerta, nivel_severidad, titulo, mensaje, entidad_tipo, entidad_id)
+               values (%s, 'OCR_PENDIENTE', %s, %s, %s, 'COMPROBANTE', %s)
+               on conflict (negocio_id, tipo_alerta, entidad_id) where not resuelta do update
+               set nivel_severidad = excluded.nivel_severidad, titulo = excluded.titulo,
+                   mensaje = excluded.mensaje, leida = false, created_at = excluded.created_at""",
+            (negocio_id, a.severidad, a.titulo, a.mensaje, comprobante_id),
         )
 
 
