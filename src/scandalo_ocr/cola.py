@@ -11,7 +11,7 @@ from uuid import UUID
 
 import psycopg
 
-from scandalo_ocr.controles import Comprobante
+from scandalo_ocr.controles import Comprobante, Plato
 
 INTENTOS = 3
 ESPERA_S = 30
@@ -19,7 +19,10 @@ ESPERA_S = 30
 TRABADA_S = 300
 
 NO_ES = "No parece una factura ni un remito"
+SIN_PLATOS = "No encontramos platos en el archivo"
 ILEGIBLE = "No pudimos leerlo"
+
+CARTA = "MENU"
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,8 @@ class Tarea:
     id: UUID
     ruta: str
     intento: int
+    tipo: str = "COMPROBANTE"
+    """O «MENU», la carta del local (PC-6). No tiene un comprobante asociado."""
 
 
 class Cola:
@@ -62,7 +67,7 @@ class Cola:
             # Se cortó en el último intento: ya no se reintenta.
             for (id_,) in con.execute(
                 """select id from public.tareas_ocr
-                   where estado = 'EN_PROCESO' and intentos >= %s and tipo_documento = 'COMPROBANTE'
+                   where estado = 'EN_PROCESO' and intentos >= %s
                    and updated_at < now() - make_interval(secs => %s)
                    for update skip locked""",
                 (INTENTOS, TRABADA_S),
@@ -73,14 +78,14 @@ class Cola:
                    set estado = 'EN_PROCESO', intentos = intentos + 1, updated_at = now()
                    where id = (
                        select id from public.tareas_ocr
-                       where tipo_documento = 'COMPROBANTE' and intentos < %(maximo)s
+                       where intentos < %(maximo)s
                        and (estado = 'PENDIENTE'
                             and (intentos = 0 or updated_at
                                  < now() - intentos * make_interval(secs => %(espera)s))
                             or estado = 'EN_PROCESO'
                             and updated_at < now() - make_interval(secs => %(trabada)s))
                        order by created_at, id limit 1 for update skip locked)
-                   returning id, ruta_archivo, intentos""",
+                   returning id, ruta_archivo, intentos, tipo_documento""",
                 {"maximo": INTENTOS, "espera": ESPERA_S, "trabada": TRABADA_S},
             ).fetchone()
         return Tarea(*fila) if fila else None
@@ -139,21 +144,47 @@ class Cola:
                 "impuestos": None if c.impuestos is None else str(c.impuestos),
                 "dudas": sorted(set(dudas)),
             }
-            con.execute(
-                """update public.tareas_ocr
-                   set estado = 'TERMINADA', texto_extraido = %s, resultado = %s, error = null,
-                       updated_at = now()
-                   where id = %s""",
-                # PostgreSQL no guarda el carácter nulo.
-                (texto.replace("\x00", ""), json.dumps(resultado, ensure_ascii=False), tarea.id),
-            )
+            self._cerrar_leida(con, tarea.id, texto, resultado)
         return True
 
+    def guardar_carta(self, tarea: Tarea, texto: str, platos: list[Plato]) -> bool:
+        """Deja los platos para que el Dueño los revise: acá no se crea ninguno (PC-6)."""
+        resultado = {
+            "platos": [
+                {
+                    "nombre": p.nombre,
+                    "categoria": p.categoria,
+                    "precio": None if p.precio is None else str(p.precio),
+                    "dudoso": p.dudoso,
+                }
+                for p in platos
+            ]
+        }
+        with self._transaccion() as con:
+            if self._propia(con, tarea) is None:
+                return False
+            self._cerrar_leida(con, tarea.id, texto, resultado)
+        return True
+
+    @staticmethod
+    def _cerrar_leida(
+        con: psycopg.Connection[Any], id_: UUID, texto: str, resultado: dict[str, Any]
+    ) -> None:
+        con.execute(
+            """update public.tareas_ocr
+               set estado = 'TERMINADA', texto_extraido = %s, resultado = %s, error = null,
+                   updated_at = now()
+               where id = %s""",
+            # PostgreSQL no guarda el carácter nulo.
+            (texto.replace("\x00", ""), json.dumps(resultado, ensure_ascii=False), id_),
+        )
+
     def rechazar(self, tarea: Tarea) -> None:
-        """No es una factura ni un remito: no se reintenta (ID-2.1)."""
+        """No es una factura ni un remito, o no es una carta: no se reintenta (ID-2.1, PC-6)."""
         with self._transaccion() as con:
             if self._propia(con, tarea):
-                self._terminar(con, tarea.id, "TERMINADA", NO_ES)
+                motivo = SIN_PLATOS if tarea.tipo == CARTA else NO_ES
+                self._terminar(con, tarea.id, "TERMINADA", motivo)
 
     def fallar(self, tarea: Tarea) -> None:
         """Vuelve a la cola o, en el último intento, queda con error (ID-2.2)."""
@@ -171,7 +202,16 @@ class Cola:
 
     @staticmethod
     def _propia(con: psycopg.Connection[Any], tarea: Tarea) -> tuple[Any, ...] | None:
-        """Comprobante de la tarea, si el intento sigue siendo el de este lector."""
+        """Comprobante de la tarea, si el intento sigue siendo el de este lector.
+
+        De una carta, solo el identificador de la tarea.
+        """
+        if tarea.tipo == CARTA:
+            return con.execute(
+                """select id from public.tareas_ocr
+                   where id = %s and estado = 'EN_PROCESO' and intentos = %s for update""",
+                (tarea.id, tarea.intento),
+            ).fetchone()
         return con.execute(
             """select c.id, c.negocio_id, c.tipo, c.proveedor_id
                from public.tareas_ocr t join public.comprobantes c on c.tarea_ocr_id = t.id

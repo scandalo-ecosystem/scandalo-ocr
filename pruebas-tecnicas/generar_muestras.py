@@ -1,4 +1,4 @@
-"""Genera una factura A y un remito FICTICIOS, limpios y con efecto de foto de celular.
+"""Genera una factura A, un remito y una carta FICTICIOS, limpios y con efecto de foto de celular.
 
 Todos los datos son inventados (CUIT no válidos, razones sociales de ejemplo).
 Uso: python generar_muestras.py <carpeta_salida>
@@ -141,6 +141,64 @@ def remito():
     return img
 
 
+CARTA = [
+    [
+        ("Entradas", None, None),
+        ("Provoleta", "Con orégano y ají molido", "8.500"),
+        ("Empanada de carne", None, "2.200"),
+        ("Rabas a la provenzal", "Para compartir", "16.900"),
+        ("Principales", None, None),
+        ("Milanesa napolitana", "Con papas fritas", "14.500"),
+        ("Bife de chorizo", "400 gramos, a la parrilla", "22.800"),
+        ("Ravioles de ricota", "Salsa fileto o crema", "13.200"),
+        ("Pesca del día", "Consultar precio", None),
+        ("Guarniciones", None, None),
+        ("Papas fritas", None, "6.000"),
+        ("Ensalada mixta", None, "5.500"),
+    ],
+    [
+        ("Pizzas", None, "Chica   Grande"),
+        ("Muzzarella", None, "9.000   14.000"),
+        ("Fugazzeta rellena", None, "11.500   17.500"),
+        ("Postres", None, None),
+        ("Flan casero", "Con dulce de leche", "4.500"),
+        ("Budín de pan", None, "4.200"),
+        ("Tiramisú", None, "5.800"),
+        ("Bebidas", None, None),
+        ("Agua mineral 500 ml", None, "2.000"),
+        ("Gaseosa línea clásica", None, "2.800"),
+        ("Vino de la casa", "Copa", "3.500"),
+        ("Café", None, "1.900"),
+    ],
+]
+
+
+def carta():
+    """Dos columnas, como la mayoría de las cartas de una hoja."""
+    img = Image.new("RGB", (ANCHO, ALTO), (252, 248, 238))
+    d = ImageDraw.Draw(img)
+    d.text((ANCHO // 2, 130), "BODEGÓN EJEMPLO", font=fuente(80, True), fill="black", anchor="mm")
+    d.text((ANCHO // 2, 215), "Carta (ficticia)", font=fuente(36), fill="black", anchor="mm")
+    for columna, izquierda in zip(CARTA, (100, ANCHO // 2 + 50), strict=True):
+        derecha = izquierda + ANCHO // 2 - 150
+        y = 330
+        for nombre, detalle, precio in columna:
+            titulo = nombre in {"Entradas", "Principales", "Guarniciones", "Pizzas", "Postres"}
+            titulo = titulo or nombre == "Bebidas"
+            y += 40 if titulo else 0
+            letra = fuente(46 if titulo else 34, titulo)
+            d.text((izquierda, y), nombre, font=letra, fill="black")
+            if precio:
+                texto = precio if titulo else precio.replace("   ", "   $ ")
+                texto = texto if titulo else "$ " + texto
+                d.text((derecha, y), texto, font=fuente(32), fill="black", anchor="ra")
+            if detalle:
+                d.text((izquierda, y + 44), detalle, font=fuente(25), fill=(90, 90, 90))
+            y += 130 if detalle else 90
+    d.text((100, 2220), "Cubierto: $ 1.500 por persona", font=fuente(26), fill="black")
+    return img
+
+
 def como_foto(img, semilla):
     """Simula una foto de celular: fondo, perspectiva, giro, sombra, desenfoque y ruido."""
     rnd = random.Random(semilla)  # noqa: S311 (solo para simular la foto)
@@ -173,7 +231,11 @@ def como_foto(img, semilla):
 if __name__ == "__main__":
     salida = Path(sys.argv[1] if len(sys.argv) > 1 else "muestras")
     salida.mkdir(parents=True, exist_ok=True)
-    for nombre, img, semilla in [("factura-a", factura(), 1), ("remito", remito(), 2)]:
+    for nombre, img, semilla in [
+        ("factura-a", factura(), 1),
+        ("remito", remito(), 2),
+        ("carta", carta(), 3),
+    ]:
         img.save(salida / f"{nombre}-limpia.png")
         img.save(salida / f"{nombre}.pdf", resolution=200)
         como_foto(img, semilla).save(salida / f"{nombre}-foto.jpg", quality=85)

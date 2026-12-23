@@ -1,4 +1,4 @@
-"""Ciclo del servicio: toma una tarea, la lee y guarda el resultado (CU-09)."""
+"""Ciclo del servicio: toma una tarea, la lee y guarda el resultado (CU-09, CU-24)."""
 
 import logging
 import threading
@@ -10,9 +10,9 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from scandalo_ocr.asistente import AsistenteIA, DeepSeekAdapter, IaNoDisponible
-from scandalo_ocr.cola import Cola, Tarea
+from scandalo_ocr.cola import CARTA, Cola, Tarea
 from scandalo_ocr.config import Config
-from scandalo_ocr.controles import controlar
+from scandalo_ocr.controles import controlar, controlar_carta
 from scandalo_ocr.extractores import (
     ExtractorAutomatico,
     ExtractorImagen,
@@ -97,6 +97,8 @@ class Lector:
         texto = self._extractor.extraer(self._bajar(tarea.ruta))
         if sum(c.isalnum() for c in texto) < LETRAS_MINIMAS:
             raise Ilegible
+        if tarea.tipo == CARTA:
+            return self._leer_carta(tarea, texto)
         leido = self._asistente.leer_comprobante(texto)
         if leido.tipo == "OTRO":
             self._cola.rechazar(tarea)
@@ -104,6 +106,15 @@ class Lector:
         if not self._cola.guardar(tarea, texto, controlar(leido, self._hoy())):
             return "descartada, la tomó otro lector"
         return "por revisar"
+
+    def _leer_carta(self, tarea: Tarea, texto: str) -> str:
+        platos = controlar_carta(self._asistente.leer_carta(texto), texto)
+        if not platos:
+            self._cola.rechazar(tarea)
+            return "no es una carta"
+        if not self._cola.guardar_carta(tarea, texto, platos):
+            return "descartada, la tomó otro lector"
+        return f"carta con {len(platos)} platos"
 
     def correr(self, parar: threading.Event) -> None:
         """Termina la tarea en curso antes de salir. Sin tareas, espera unos segundos."""

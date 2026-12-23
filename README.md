@@ -22,9 +22,9 @@ La especificación está en el repositorio [Desarrollo](https://github.com/scand
 
 `GET /estado` responde `{"servicio", "version", "estado"}` sin consultar la base ni cargar modelos: lo usa Render.
 
-## Lectura de comprobantes
+## Lectura de comprobantes y cartas
 
-El servicio mira la cola cada 3 segundos y lee un comprobante a la vez. Necesita las variables de `.env.example`: en la PC van en `.env.secretos`. Si falta alguna, arranca igual, lo dice en el log y no toma tareas. Con `ASISTENTE_IA=simulado` usa respuestas guardadas para las muestras y no llama a DeepSeek.
+El servicio mira la cola cada 3 segundos y lee un archivo a la vez: una factura, un remito o la carta del local (tarea de tipo `MENU`). De una carta deja los platos en `TAREAS_OCR.resultado`; los crea el backend cuando el Dueño los confirma. Necesita las variables de `.env.example`: en la PC van en `.env.secretos`. Si falta alguna, arranca igual, lo dice en el log y no toma tareas. Con `ASISTENTE_IA=simulado` usa respuestas guardadas para las muestras y no llama a DeepSeek.
 
 El rol `scandalo_ocr` de la base se crea con `docs/rol-ocr.sql` del repositorio `scandalo-backend`. Las pruebas de la cola necesitan Docker y usan `tests/esquema.sql`, una copia de las migraciones del backend que hay que actualizar cuando cambian.
 

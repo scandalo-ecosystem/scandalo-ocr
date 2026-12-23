@@ -396,3 +396,6 @@ alter table public.comprobantes add column anulado_at timestamptz;
 alter table public.comprobantes add constraint comprobantes_anulacion check (
     estado = 'ANULADO' or (anulado_por is null and anulado_at is null)
 );
+
+-- Fecha del último cambio del precio de carta, que muestra el escandallo (CU-23, PC-5).
+alter table public.platos add column precio_carta_at timestamptz;

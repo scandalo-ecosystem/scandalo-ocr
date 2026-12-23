@@ -1,12 +1,12 @@
-"""El monitor: cuentas, envases, formatos y dudas (ID-2)."""
+"""El monitor: cuentas, envases, formatos y dudas (ID-2, PC-6)."""
 
 from datetime import date
 from decimal import Decimal as D
 
 import pytest
 
-from scandalo_ocr.asistente import ItemLeido, Leido
-from scandalo_ocr.controles import controlar, formato_cuit
+from scandalo_ocr.asistente import CartaLeida, ItemLeido, Leido
+from scandalo_ocr.controles import controlar, controlar_carta, formato_cuit
 
 HOY = date(2026, 12, 22)
 CUIT = "30-71234567-1"
@@ -154,3 +154,40 @@ def test_cuit(leido, esperado):
 def test_el_cuit_mal_leido_se_muestra_pero_queda_en_duda():
     c = factura([item()], cuit="30-71234567-2")
     assert (c.cuit, c.cuit_leido, c.dudas) == (None, "30-71234567-2", ["cuit"])
+
+
+def carta(texto, *platos):
+    leida = CartaLeida.model_validate({"secciones": [{"categoria": "OTROS", "platos": platos}]})
+    return controlar_carta(leida, texto)
+
+
+@pytest.mark.parametrize(
+    ("texto", "precio", "dudoso"),
+    [
+        ("Flan $4.500", 4500, False),
+        ("Flan 4500", 4500, False),
+        ("Flan 4.500,00", 4500, False),
+        ("Flan 4500.50", "4500.5", False),
+        ("Flan 1.234.500,75", "1234500.75", False),
+        ("Flan 4.500", 5400, True),
+        ("Flan", 0, True),
+        ("Flan", None, True),
+    ],
+)
+def test_el_precio_de_la_carta_tiene_que_estar_en_el_papel(texto, precio, dudoso):
+    """PC-6"""
+    (p,) = carta(texto, ["Flan", precio])
+    assert p.dudoso == dudoso
+    assert p.precio == (D(str(precio)) if precio else None)
+
+
+def test_nombres_de_la_carta():
+    platos = carta(
+        "Té 100", ["Té", 100], ["  TE ", 100], ["Café\nchico", 100], ["", 100], [None, 1]
+    )
+    assert [(p.nombre, p.dudoso) for p in platos] == [
+        ("Té", True),
+        ("TE", True),
+        ("Café chico", False),
+    ]
+    assert len(carta("1", *[[f"Plato {i}", 1] for i in range(250)])) == 200

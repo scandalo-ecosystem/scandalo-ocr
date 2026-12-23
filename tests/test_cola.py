@@ -1,4 +1,4 @@
-"""La cola con PostgreSQL de verdad y las migraciones del backend (ID-2, ID-2.1, ID-2.2)."""
+"""La cola con PostgreSQL de verdad y las migraciones del backend (ID-2, ID-2.1, ID-2.2, PC-6)."""
 
 import os
 import threading
@@ -11,8 +11,8 @@ import psycopg
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
-from scandalo_ocr.asistente import IaNoDisponible, Leido
-from scandalo_ocr.cola import ILEGIBLE, NO_ES, Cola
+from scandalo_ocr.asistente import CartaLeida, IaNoDisponible, Leido
+from scandalo_ocr.cola import ILEGIBLE, NO_ES, SIN_PLATOS, Cola
 from scandalo_ocr.lector import Lector
 from scandalo_ocr.simulado import AsistenteSimulado
 
@@ -81,6 +81,8 @@ def cargar(db, negocio, tipo="FACTURA", proveedor_id=None, documento="COMPROBANT
            values (%s, %s, %s, %s) returning id""",
         (negocio, USUARIO, documento, ruta),
     ).fetchone()[0]
+    if documento == "MENU":
+        return tarea
     db.execute(
         """insert into public.comprobantes
            (negocio_id, tipo, proveedor_id, estado, origen, ruta_archivo, tarea_ocr_id)
@@ -122,6 +124,8 @@ class Fijo:
         if isinstance(r, Exception):
             raise r
         return r
+
+    leer_carta = leer_comprobante
 
 
 class Texto:
@@ -294,15 +298,68 @@ def test_dos_lectores_no_toman_la_misma_tarea(db, servidor, negocio):
     assert set(tomadas) == esperadas
 
 
-def test_toma_primero_la_mas_antigua_y_no_las_cartas(db, cola, negocio):
-    carta = cargar(db, negocio, documento="MENU")
+def test_toma_primero_la_mas_antigua(db, cola, negocio):
     nueva, vieja = cargar(db, negocio), cargar(db, negocio)
     db.execute(
         "update public.tareas_ocr set created_at = now() - interval '1 hour' where id = %s",
         (vieja,),
     )
     assert [cola.tomar().id, cola.tomar().id, cola.tomar()] == [vieja, nueva, None]
-    assert tarea(db, carta)[0] == "PENDIENTE"
+
+
+CARTA = Texto("BODEGÓN EJEMPLO\nProvoleta | $ 8.500 | Flan casero | $ 4.500")
+
+
+def test_deja_la_carta_por_revisar_sin_crear_platos(db, cola, negocio):
+    """PC-6"""
+    factura = cargar(db, negocio)
+    id_ = cargar(db, negocio, documento="MENU")
+    db.execute("update public.tareas_ocr set created_at = '2026-01-01' where id = %s", (id_,))
+
+    assert lector(cola, texto=CARTA).paso()
+
+    estado, intentos, error, resultado = tarea(db, id_)
+    assert (estado, intentos, error) == ("TERMINADA", 1, None)
+    assert resultado["platos"][0] == {
+        "nombre": "Provoleta",
+        "categoria": "ENTRADAS",
+        "precio": "8500.00",
+        "dudoso": False,
+    }
+    assert resultado["platos"][-2] == {
+        "nombre": "Pesca del día",
+        "categoria": "PRINCIPALES",
+        "precio": None,
+        "dudoso": True,
+    }
+    assert db.execute("select count(*) from public.platos").fetchone() == (0,)
+    assert comprobante(db, factura)[0] == "EN_PROCESO"
+
+
+def test_archivo_sin_platos(db, cola, negocio):
+    id_ = cargar(db, negocio, documento="MENU")
+    lector(cola, Fijo(CartaLeida(secciones=[]))).paso()
+    assert tarea(db, id_)[:3] == ("TERMINADA", 1, SIN_PLATOS)
+
+
+def test_carta_que_no_se_puede_leer(db, cola, negocio):
+    id_ = cargar(db, negocio, documento="MENU")
+    l_ = lector(cola, Fijo(IaNoDisponible("503")))
+    for _ in range(3):
+        assert l_.paso()
+        envejecer(db, 61)
+    assert tarea(db, id_)[:3] == ("ERROR", 3, ILEGIBLE)
+
+
+def test_carta_descartada_o_retomada_mientras_se_leia(db, cola, negocio):
+    id_ = cargar(db, negocio, documento="MENU")
+    vieja = cola.tomar()
+    envejecer(db, 301)
+    assert lector(cola, texto=CARTA).paso()
+    assert not cola.guardar_carta(vieja, "x", [])
+    cola.fallar(vieja)
+    cola.rechazar(vieja)
+    assert tarea(db, id_)[:3] == ("TERMINADA", 2, None)
 
 
 def test_descartado_mientras_se_leia(db, cola, negocio):

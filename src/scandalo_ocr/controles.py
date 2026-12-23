@@ -1,11 +1,13 @@
 """El «monitor»: cuentas, formatos y unidades. Marca lo dudoso; no inventa ni corrige (ID-2)."""
 
 import re
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from scandalo_ocr.asistente import ItemLeido, Leido
+from scandalo_ocr.asistente import PLATOS_MAXIMOS, CartaLeida, ItemLeido, Leido
 
 TOLERANCIA = Decimal(1)
 """Pesos de diferencia que se aceptan por redondeo."""
@@ -40,6 +42,46 @@ class Comprobante:
     items: list[Item]
     dudas: list[str] = field(default_factory=list)
     """Campos del encabezado para revisar."""
+
+
+@dataclass(frozen=True)
+class Plato:
+    nombre: str
+    categoria: str
+    precio: Decimal | None
+    dudoso: bool
+
+
+def controlar_carta(leida: CartaLeida, texto: str) -> list[Plato]:
+    """Dudoso: sin precio, con uno que no está en el papel o con el nombre repetido (PC-6)."""
+    en_el_papel = _numeros(texto)
+    platos = [
+        (limpio, s.categoria, _monto(precio) or None)
+        for s in leida.secciones
+        for nombre, precio in s.platos
+        if (limpio := _texto(nombre, 120))
+    ][:PLATOS_MAXIMOS]
+    veces = Counter(_clave(nombre) for nombre, _, _ in platos)
+    return [
+        Plato(nombre, categoria, precio, precio not in en_el_papel or veces[_clave(nombre)] > 1)
+        for nombre, categoria, precio in platos
+    ]
+
+
+def _numeros(texto: str) -> set[Decimal | None]:
+    """Los del texto, leídos con el punto como separador de miles y también como decimal."""
+    numeros: set[Decimal | None] = set()
+    for n in re.findall(r"\d+(?:[.,]\d+)*", texto):
+        numeros.add(Decimal(re.sub(r"[.,]", "", n)))
+        entero, _, decimales = n.replace(",", ".").rpartition(".")
+        if entero:
+            numeros.add(Decimal(f"{entero.replace('.', '')}.{decimales}"))
+    return numeros
+
+
+def _clave(nombre: str) -> str:
+    sin_acentos = unicodedata.normalize("NFD", nombre.casefold())
+    return "".join(c for c in sin_acentos if not unicodedata.combining(c))
 
 
 def controlar(leido: Leido, hoy: date) -> Comprobante:
