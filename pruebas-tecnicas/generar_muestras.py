@@ -4,6 +4,7 @@ Todos los datos son inventados (CUIT no válidos, razones sociales de ejemplo).
 Uso: python generar_muestras.py <carpeta_salida>
 """
 
+import csv
 import random
 import sys
 from pathlib import Path
@@ -228,6 +229,43 @@ def como_foto(img, semilla):
     return lienzo.resize((3000, int(3000 * H / W)))  # ~12 MP, como un celular
 
 
+def respuestas(salida):
+    """Lo que dicen los papeles, para medir la lectura con «scandalo_ocr.medicion»."""
+    envases = [("25", "kg"), ("5", "l"), ("", ""), ("400", "g"), ("500", "g"), ("1", "kg")]
+    neto = sum(round(float(c.replace(",", ".")) * p, 2) for _, c, _, p in ITEMS)
+    iva = round(neto * 0.21, 2)
+    emisor = ["DISTRIBUIDORA EJEMPLO S.A.", "30-00000000-0"]
+    comprobantes, renglones = [], []
+    for final in ["-foto.jpg", "-limpia.png", ".pdf"]:
+        for nombre, tipo, numero, montos in [
+            ("factura-a", "FACTURA", "0003-00012345", [num(iva), num(neto + iva)]),
+            ("remito", "REMITO", "0003-00004567", ["", ""]),
+        ]:
+            archivo = nombre + final
+            comprobantes.append([archivo, "sí", tipo, *emisor, numero, "15/12/2026", *montos])
+            for (desc, cant, um, pu), envase in zip(ITEMS, envases, strict=True):
+                precios = [num(pu), num(round(float(cant.replace(",", ".")) * pu, 2))]
+                unidad = "unidad" if um == "u" else um
+                precios = precios if tipo == "FACTURA" else ["", ""]
+                renglones.append([archivo, desc, cant, unidad, *envase, *precios])
+        comprobantes.append(["carta" + final, "sí", "OTRO", *[""] * 6])
+    for nombre, columnas, filas in [
+        (
+            "comprobantes.csv",
+            "archivo legible tipo proveedor cuit numero fecha impuestos total",
+            comprobantes,
+        ),
+        (
+            "renglones.csv",
+            "archivo descripcion cantidad unidad contenido unidad_contenido "
+            "precio_unitario subtotal",
+            renglones,
+        ),
+    ]:
+        with (salida / nombre).open("w", encoding="utf-8-sig", newline="") as f:
+            csv.writer(f, delimiter=";").writerows([columnas.split(), *filas])
+
+
 if __name__ == "__main__":
     salida = Path(sys.argv[1] if len(sys.argv) > 1 else "muestras")
     salida.mkdir(parents=True, exist_ok=True)
@@ -239,4 +277,5 @@ if __name__ == "__main__":
         img.save(salida / f"{nombre}-limpia.png")
         img.save(salida / f"{nombre}.pdf", resolution=200)
         como_foto(img, semilla).save(salida / f"{nombre}-foto.jpg", quality=85)
+    respuestas(salida)
     print("ok")

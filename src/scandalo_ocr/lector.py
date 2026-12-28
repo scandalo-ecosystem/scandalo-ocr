@@ -133,8 +133,11 @@ def _resumen(e: Exception) -> str:
     return str(e) if isinstance(e, IaNoDisponible) else type(e).__name__
 
 
-def armar(config: Config) -> Lector:
-    cliente = httpx.Client()
+def preparar_lectura(
+    config: Config, cliente: httpx.Client | None = None
+) -> tuple[ExtractorTexto, AsistenteIA]:
+    """Lo que necesita leer un archivo, venga de la cola o de un lote para medir."""
+    cliente = cliente or httpx.Client()
     imagen = ExtractorImagen()
     # Antes de tomar tareas: si no, la primera foto esperaría la carga de los modelos.
     imagen.preparar()
@@ -143,9 +146,15 @@ def armar(config: Config) -> Lector:
         if config.ia_simulada
         else DeepSeekAdapter(cliente, config.ia_url, config.ia_modelo, config.ia_clave)
     )
+    return ExtractorAutomatico(ExtractorPdf(), imagen), asistente
+
+
+def armar(config: Config) -> Lector:
+    cliente = httpx.Client()
+    extractor, asistente = preparar_lectura(config, cliente)
     return Lector(
         Cola(config.db_url, config.db_usuario, config.db_contrasena),
         Almacen(cliente, config.supabase_url, config.supabase_clave).bajar,
-        ExtractorAutomatico(ExtractorPdf(), imagen),
+        extractor,
         asistente,
     )

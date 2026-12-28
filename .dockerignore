@@ -8,3 +8,5 @@ __pycache__/
 tests/
 .env
 .env.*
+lote/
+pruebas-tecnicas/muestras*/
