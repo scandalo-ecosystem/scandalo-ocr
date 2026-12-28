@@ -95,6 +95,16 @@ def test_items_dudosos(cambios):
     assert factura([item(**cambios)]).items[0].dudoso
 
 
+def test_un_precio_tapado_es_dudoso_si_los_demas_se_leyeron():
+    """Un sello sobre el precio: la cantidad mal leída no tiene cuenta que la delate."""
+    tapado = item(precio_unitario=None)
+    corrido = item(subtotal=None)  # La IA tomó el importe como si fuera el precio.
+    assert [i.dudoso for i in factura([item(), tapado]).items] == [False, True]
+    assert [i.dudoso for i in factura([item(), corrido]).items] == [False, True]
+    # Un comprobante con una sola columna de importes no trae ninguno.
+    assert [i.dudoso for i in factura([tapado, tapado]).items] == [False, False]
+
+
 def test_envase_de_un_kilo_no_es_ambiguo():
     assert not factura([item(unidad="KG", contenido=D(1))]).items[0].dudoso
 
@@ -107,6 +117,14 @@ def test_factura_a_cierra_con_los_impuestos_y_guarda_el_precio_sin_iva():
 
 def test_factura_b_cierra_aunque_informe_el_iva_contenido():
     assert "total" not in factura([item()], impuestos=D("4252.07")).dudas
+
+
+@pytest.mark.parametrize(
+    ("numero", "dudoso"),
+    [("0021-00P06910", True), ("0021-00006916", False), ("MM-002154", False), ("A0001-12", False)],
+)
+def test_una_letra_entre_los_digitos_del_numero(numero, dudoso):
+    assert ("numero" in factura([item()], numero=numero).dudas) == dudoso
 
 
 def test_total_que_no_cierra():

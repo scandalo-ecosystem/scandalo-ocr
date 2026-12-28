@@ -87,7 +87,13 @@ def _clave(nombre: str) -> str:
 def controlar(leido: Leido, hoy: date) -> Comprobante:
     dudas: list[str] = []
     es_factura = leido.tipo == "FACTURA"
-    items = [_item(i, es_factura) for i in leido.items]
+    # Las columnas de importes que trae este papel.
+    columnas = [
+        columna
+        for columna in ("precio_unitario", "subtotal")
+        if es_factura and any(getattr(i, columna) is not None for i in leido.items)
+    ]
+    items = [_item(i, es_factura, columnas) for i in leido.items]
 
     proveedor = _texto(leido.proveedor, 150)
     if not proveedor:
@@ -96,7 +102,8 @@ def controlar(leido: Leido, hoy: date) -> Comprobante:
     if not cuit:
         dudas.append("cuit")
     numero = _texto(leido.numero, 30)
-    if not numero or not any(c.isdigit() for c in numero):
+    # Una letra entre dos dígitos («00P06910») es un cero mal leído.
+    if not numero or not re.search(r"\d", numero) or re.search(r"\d[^\W\d_]\d", numero):
         dudas.append("numero")
     fecha = _fecha(leido.fecha)
     if not fecha or not hoy - timedelta(days=365) <= fecha <= hoy:
@@ -121,7 +128,7 @@ def controlar(leido: Leido, hoy: date) -> Comprobante:
     )
 
 
-def _item(i: ItemLeido, con_precio: bool) -> Item:
+def _item(i: ItemLeido, con_precio: bool, columnas: list[str]) -> Item:
     descripcion = _texto(i.descripcion, 200)
     dudoso = not descripcion
     cantidad = _cantidad(i.cantidad)
@@ -131,6 +138,9 @@ def _item(i: ItemLeido, con_precio: bool) -> Item:
     if cantidad is None or unidad is None:
         dudoso = True
     if con_precio and precio is None and subtotal is None:
+        dudoso = True
+    if any(getattr(i, columna) is None for columna in columnas):
+        # Los demás lo tienen: algo lo tapa, y sin él no hay cuenta que confirme la cantidad.
         dudoso = True
     if cantidad is not None and precio is not None:
         if subtotal is None:
