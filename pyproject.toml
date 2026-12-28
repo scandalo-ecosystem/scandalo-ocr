@@ -20,7 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 doctr = [
     "numpy>=2",
-    "python-doctr==0.10.0",
+    "python-doctr==1.2.0",
     "torch==2.13.0",
     "torchvision==0.28.0",
 ]
