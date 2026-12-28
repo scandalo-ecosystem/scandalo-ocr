@@ -10,6 +10,7 @@ from pdfminer.high_level import extract_pages
 from pdfminer.layout import LTChar, LTTextLine
 from PIL import Image, ImageOps
 
+from scandalo_ocr.giros import enderezar
 from scandalo_ocr.renglones import Palabra, armar
 
 log = logging.getLogger(__name__)
@@ -61,12 +62,28 @@ def cargar_doctr() -> Callable[[list[Any]], Any]:
     """Los modelos elegidos en la prueba técnica. Tarda unos segundos y ocupa cerca de 1 GB."""
     import torch
     from doctr.models import ocr_predictor
+    from doctr.models._utils import rectify_crops, rectify_loc_preds
 
     # Con más hilos compiten por la única CPU y tarda el triple.
     torch.set_num_threads(1)
     modelo = ocr_predictor(
         "fast_base", "crnn_mobilenet_v3_small", pretrained=True, assume_straight_pages=False
     )
+
+    def rectificar(recortes: list[Any], cajas: list[Any]) -> tuple[Any, Any, Any]:
+        giros = [
+            enderezar(c, [p.shape[:2] for p in r], modelo.crop_orientation_predictor(r)[0])
+            for r, c in zip(recortes, cajas, strict=True)
+        ]
+        return (
+            [rectify_crops(r, g) for r, g in zip(recortes, giros, strict=True)],
+            [rectify_loc_preds(c, g) if g else c for c, g in zip(cajas, giros, strict=True)],
+            [(giro, 1.0) for hoja in giros for giro in hoja],
+        )
+
+    # docTR no deja configurar este paso; si cambia de nombre, tiene que fallar acá.
+    assert callable(modelo._rectify_crops)  # noqa: S101
+    modelo._rectify_crops = rectificar
 
     def leer(paginas: list[Any]) -> Any:
         with torch.inference_mode():
