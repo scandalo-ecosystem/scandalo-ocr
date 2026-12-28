@@ -426,3 +426,8 @@ alter table public.usuarios add column resumen_enviado_at timestamptz;
 -- Una sola invitación pendiente por persona y negocio, también con dos solicitudes a la vez (SG-6).
 create unique index invitaciones_pendiente_uq on public.invitaciones (negocio_id, lower(email))
     where estado = 'PENDIENTE';
+
+-- Una fila por plato y día, con el total; 0 corrige un plato que no se vendió (IN-5, cambio ventas-del-dia).
+alter table public.ventas drop constraint ventas_cantidad_check;
+alter table public.ventas add constraint ventas_cantidad_check check (cantidad >= 0);
+alter table public.ventas add constraint ventas_una_por_dia unique (negocio_id, plato_id, fecha);
