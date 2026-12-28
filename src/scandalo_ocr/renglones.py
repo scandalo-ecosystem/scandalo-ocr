@@ -6,7 +6,7 @@ la IA, cada renglón tiene que llevar juntos la descripción, la cantidad y el p
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from math import atan2, cos, sin
+from math import atan2, cos, hypot, remainder, sin, tau
 from statistics import median
 
 
@@ -47,11 +47,15 @@ def armar(palabras: Iterable[Palabra]) -> str:
 
 
 def _enderezar(palabras: list[Palabra]) -> list[Palabra]:
-    """Gira las posiciones según la inclinación más común de las palabras largas."""
-    largas = [p for p in palabras if p.x1 - p.x0 > 2 * p.alto]
+    """Gira las posiciones según hacia dónde se lee, aunque la foto esté de costado o al revés."""
+    largas = [p for p in palabras if hypot(p.x1 - p.x0, p.y1 - p.y0) > 2 * p.alto]
     if not largas:
         return palabras
-    giro = -median(atan2(p.y1 - p.y0, p.x1 - p.x0) for p in largas)
+    # Cada palabra contra el sentido general: cerca de 180° los ángulos saltan de signo.
+    general = atan2(sum(p.y1 - p.y0 for p in largas), sum(p.x1 - p.x0 for p in largas))
+    giro = -general - median(
+        remainder(atan2(p.y1 - p.y0, p.x1 - p.x0) - general, tau) for p in largas
+    )
     c, s = cos(giro), sin(giro)
     return [
         Palabra(

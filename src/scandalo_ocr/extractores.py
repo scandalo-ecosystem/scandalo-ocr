@@ -3,6 +3,7 @@
 import io
 import logging
 from collections.abc import Callable, Iterator
+from math import dist
 from typing import Any, Protocol
 
 import pypdfium2
@@ -148,7 +149,7 @@ def _palabras(pagina: Any, tamano: tuple[int, int]) -> Iterator[Palabra]:
                     (ai[1] + bi[1]) / 2,
                     (ad[0] + bd[0]) / 2,
                     (ad[1] + bd[1]) / 2,
-                    ((bi[1] - ai[1]) + (bd[1] - ad[1])) / 2,
+                    (dist(ai, bi) + dist(ad, bd)) / 2,
                 )
 
 

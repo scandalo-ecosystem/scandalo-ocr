@@ -27,6 +27,11 @@ def test_endereza_una_foto_inclinada():
     assert armar(tabla(-6)) == armar(tabla())
 
 
+@pytest.mark.parametrize("grados", [45, 90, 92, 178, 180, 182, 270, 268])
+def test_endereza_una_foto_de_costado_o_al_reves(grados):
+    assert armar(tabla(grados)) == armar(tabla())
+
+
 def test_palabras_vecinas_van_con_un_espacio():
     assert (
         armar([Palabra("Sal", 0, 0, 50, 0, 20), Palabra("fina", 58, 1, 100, 1, 20)]) == "Sal fina"
