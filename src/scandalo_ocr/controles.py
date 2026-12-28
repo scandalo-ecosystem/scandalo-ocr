@@ -87,7 +87,8 @@ def _clave(nombre: str) -> str:
 def controlar(leido: Leido, hoy: date) -> Comprobante:
     dudas: list[str] = []
     es_factura = leido.tipo == "FACTURA"
-    items = [_item(i, es_factura) for i in leido.items]
+    con_columna_de_precio = es_factura and any(i.precio_unitario is not None for i in leido.items)
+    items = [_item(i, es_factura, con_columna_de_precio) for i in leido.items]
 
     proveedor = _texto(leido.proveedor, 150)
     if not proveedor:
@@ -121,7 +122,7 @@ def controlar(leido: Leido, hoy: date) -> Comprobante:
     )
 
 
-def _item(i: ItemLeido, con_precio: bool) -> Item:
+def _item(i: ItemLeido, con_precio: bool, con_columna_de_precio: bool) -> Item:
     descripcion = _texto(i.descripcion, 200)
     dudoso = not descripcion
     cantidad = _cantidad(i.cantidad)
@@ -131,6 +132,9 @@ def _item(i: ItemLeido, con_precio: bool) -> Item:
     if cantidad is None or unidad is None:
         dudoso = True
     if con_precio and precio is None and subtotal is None:
+        dudoso = True
+    if con_columna_de_precio and precio is None:
+        # Los demás lo tienen: algo lo tapa, y sin él no hay cuenta que confirme la cantidad.
         dudoso = True
     if cantidad is not None and precio is not None:
         if subtotal is None:

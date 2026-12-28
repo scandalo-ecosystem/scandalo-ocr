@@ -95,6 +95,14 @@ def test_items_dudosos(cambios):
     assert factura([item(**cambios)]).items[0].dudoso
 
 
+def test_un_precio_tapado_es_dudoso_si_los_demas_se_leyeron():
+    """Un sello sobre el precio: la cantidad mal leída no tiene cuenta que la delate."""
+    tapado = item(precio_unitario=None)
+    assert [i.dudoso for i in factura([item(), tapado]).items] == [False, True]
+    # Un comprobante con una sola columna de importes no trae ninguno.
+    assert [i.dudoso for i in factura([tapado, tapado]).items] == [False, False]
+
+
 def test_envase_de_un_kilo_no_es_ambiguo():
     assert not factura([item(unidad="KG", contenido=D(1))]).items[0].dudoso
 
