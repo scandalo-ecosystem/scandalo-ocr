@@ -16,3 +16,5 @@ dist/
 # Muestras de comprobantes: nunca en git (pueden tener datos)
 muestras/
 muestras-locales/
+# Lote para medir la lectura: comprobantes reales, nunca en git
+lote/
