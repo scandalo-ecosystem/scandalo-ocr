@@ -20,7 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 doctr = [
     "numpy>=2",
-    "python-doctr==0.10.0",
+    "python-doctr==1.2.0",
     "torch==2.13.0",
     "torchvision==0.28.0",
 ]
@@ -34,7 +34,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.18.1",
+    "httpx2>=2.18.2",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
